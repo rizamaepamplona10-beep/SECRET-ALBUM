@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="fil">
+<head>
+<meta charset="utf-8">
+<title>Lihim na Album</title>
+<meta name="claude:search" content="Isang PIN-locked na private photo album. Maglagay ng 4-digit PIN para mabuksan, mag-upload ng mga larawan, at tingnan ang mga ito sa grid. Madilim na kulay-ube na disenyo, parang vault o secret gallery app.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f1edf8;--card:#e3dcf1;--ink:#1d1630;--mut:#6b6185;--acc:#2f9e83;--accink:#fff;--dng:#c23b5a;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171126;--card:#261d3d;--ink:#f1edf8;--mut:#9a8fb8;--acc:#7fe0c3;--accink:#10231d;--dng:#ff7a96}}
+:root[data-theme="dark"]{--bg:#171126;--card:#261d3d;--ink:#f1edf8;--mut:#9a8fb8;--acc:#7fe0c3;--accink:#10231d;--dng:#ff7a96}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Bricolage Grotesque',system-ui,sans-serif;min-height:100vh}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,label:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+#lock{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center}
+#lock h1{font-size:1.6rem;font-weight:800;margin:0 0 6px}
+#lock p{margin:0 0 28px;color:var(--mut);min-height:1.4em}
+.dots{display:flex;gap:16px;margin-bottom:32px}
+.dots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--acc)}
+.dots i.on{background:var(--acc)}
+.shake{animation:sh .35s}
+@keyframes sh{25%{transform:translateX(-10px)}75%{transform:translateX(10px)}}
+.pad{display:grid;grid-template-columns:repeat(3,72px);gap:14px}
+.pad button{height:72px;border-radius:50%;border:0;background:var(--card);font-size:1.5rem;font-weight:600}
+.pad button:active{background:var(--acc);color:var(--accink)}
+.pad .ghost{background:none}
+#app{display:none;padding:16px 14px 90px;max-width:900px;margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+header h2{margin:0;font-size:1.4rem;font-weight:800}
+header span{color:var(--mut);font-size:.9rem;display:block;font-weight:400}
+.btn{border:0;border-radius:999px;padding:10px 18px;background:var(--card);font-weight:600}
+.btn.pri{background:var(--acc);color:var(--accink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
+.grid button{padding:0;border:0;border-radius:10px;overflow:hidden;aspect-ratio:1;background:var(--card)}
+.grid img{width:100%;height:100%;object-fit:cover;display:block}
+.empty{text-align:center;color:var(--mut);padding:60px 20px}
+.fab{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px));padding:16px 24px;box-shadow:0 6px 20px rgba(0,0,0,.3);cursor:pointer;border-radius:999px;background:var(--acc);color:var(--accink);font-weight:800}
+#view{display:none;position:fixed;inset:0;background:rgba(10,6,20,.96);flex-direction:column;align-items:center;justify-content:center;padding:env(safe-area-inset-top,0px) 12px env(safe-area-inset-bottom,0px)}
+#view img{max-width:100%;max-height:78vh;border-radius:8px}
+#view .bar{display:flex;gap:10px;margin-top:16px}
+#view .btn{color:#f1edf8;background:#3a2f57}
+#view .btn.del{background:var(--dng);color:#fff}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<section id="lock">
+  <h1 id="lt">Lihim na Album</h1>
+  <p id="ls"></p>
+  <div class="dots" id="dots"><i></i><i></i><i></i><i></i></div>
+  <div class="pad" id="pad"></div>
+</section>
+
+<main id="app">
+  <header>
+    <h2>Lihim na Album<span id="count"></span></h2>
+    <button class="btn" id="lockBtn">I-lock</button>
+  </header>
+  <div class="grid" id="grid"></div>
+  <p class="empty" id="empty">Wala pang larawan. Pindutin ang “Magdagdag” para magsimula.</p>
+  <label class="fab">Magdagdag<input class="sr" type="file" id="file" accept="image/*" multiple></label>
+</main>
+
+<div id="view" role="dialog" aria-label="Larawan">
+  <img id="big" alt="">
+  <div class="bar">
+    <button class="btn" id="close">Isara</button>
+    <button class="btn del" id="del">Burahin</button>
+  </div>
+</div>
+
+<script>
+(function(){
+var mem={}, store={get:function(k){try{return localStorage.getItem(k)}catch(e){return mem[k]||null}},
+set:function(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=v}}};
+var $=function(id){return document.getElementById(id)};
+var entry='',mode='',first='',urls=[],curId=null,delArmed=false;
+
+async function hash(p){
+  var s='sa-v1:'+p;
+  try{var b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));
+    return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,'0')}).join('')}
+  catch(e){var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return 'x'+h}
+}
+
+/* ---- IndexedDB ---- */
+var dbp=new Promise(function(res,rej){
+  try{var r=indexedDB.open('secret-album',1);
+  r.onupgradeneeded=function(){r.result.createObjectStore('photos',{keyPath:'id',autoIncrement:true})};
+  r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)}}catch(e){rej(e)}
+});
+function tx(m,fn){return dbp.then(function(db){return new Promise(function(res,rej){
+  var t=db.transaction('photos',m),s=t.objectStore('photos'),q=fn(s);
+  t.oncomplete=function(){res(q&&q.result)};t.onerror=function(){rej(t.error)}})})}
+
+/* ---- Lock screen ---- */
+var keys=['1','2','3','4','5','6','7','8','9','','0','⌫'];
+keys.forEach(function(k){
+  var b=document.createElement('button');b.textContent=k;
+  if(!k)b.className='ghost',b.disabled=true;
+  if(k==='⌫')b.setAttribute('aria-label','Burahin ang huling numero');
+  b.onclick=function(){press(k)};$('pad').appendChild(b)});
+
+function dots(){Array.prototype.forEach.call($('dots').children,function(d,i){d.className=i<entry.length?'on':''})}
+function setMode(m){
+  mode=m;entry='';dots();
+  $('lt').textContent=m==='unlock'?'Ilagay ang PIN':m==='set'?'Gumawa ng PIN':'Ulitin ang PIN';
+  $('ls').textContent=m==='set'?'4 na numero. Ito ang magbubukas ng album mo.':'';
+}
+async function press(k){
+  if(k==='⌫'){entry=entry.slice(0,-1);dots();return}
+  if(entry.length>=4)return;
+  entry+=k;dots();
+  if(entry.length<4)return;
+  var e=entry;
+  if(mode==='set'){first=e;setMode('confirm');return}
+  if(mode==='confirm'){
+    if(e===first){store.set('sa_pin',await hash(e));openApp()}
+    else{fail('Hindi magkatugma. Subukan ulit.');setMode('set')}
+    return}
+  if(await hash(e)===store.get('sa_pin'))openApp();
+  else{fail('Maling PIN.');entry='';setTimeout(dots,300)}
+}
+function fail(msg){$('ls').textContent=msg;var d=$('dots');d.classList.remove('shake');void d.offsetWidth;d.classList.add('shake')}
+
+/* ---- Album ---- */
+function openApp(){$('lock').style.display='none';$('app').style.display='block';render()}
+function lock(){
+  urls.forEach(URL.revokeObjectURL);urls=[];$('grid').innerHTML='';
+  $('view').style.display='none';$('big').removeAttribute('src');
+  $('app').style.display='none';$('lock').style.display='flex';setMode('unlock')}
+async function render(){
+  var list=[];try{list=await tx('readonly',function(s){return s.getAll()})||[]}catch(e){}
+  urls.forEach(URL.revokeObjectURL);urls=[];var g=$('grid');g.innerHTML='';
+  list.reverse().forEach(function(p){
+    var u=URL.createObjectURL(p.blob);urls.push(u);
+    var b=document.createElement('button'),i=document.createElement('img');
+    i.src=u;i.alt='Larawan';b.appendChild(i);
+    b.onclick=function(){curId=p.id;delArmed=false;$('del').textContent='Burahin';$('big').src=u;$('view').style.display='flex'};
+    g.appendChild(b)});
+  $('empty').style.display=list.length?'none':'block';
+  $('count').textContent=list.length?list.length+' larawan':'';
+}
+$('file').onchange=async function(e){
+  var fs=Array.from(e.target.files);
+  for(var f of fs){try{await tx('readwrite',function(s){return s.add({blob:f,name:f.name,added:Date.now()})})}catch(err){}}
+  e.target.value='';render()};
+$('close').onclick=function(){$('view').style.display='none'};
+$('del').onclick=async function(){
+  if(!delArmed){delArmed=true;this.textContent='Sigurado ka ba?';return}
+  try{await tx('readwrite',function(s){return s.delete(curId)})}catch(e){}
+  $('view').style.display='none';render()};
+$('lockBtn').onclick=lock;
+document.addEventListener('visibilitychange',function(){if(document.hidden&&$('app').style.display==='block')lock()});
+
+setMode(store.get('sa_pin')?'unlock':'set');
+})();
+</script>
+</body>-
+</html>

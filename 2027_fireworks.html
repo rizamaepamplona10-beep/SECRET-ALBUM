@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>2027 fireworks formation</title>
+<style>
+  body { margin: 0; background: black; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+let W, H;
+function resize() { W = canvas.width = innerWidth; H = canvas.height = innerHeight; }
+resize();
+addEventListener("resize", resize);
+
+const WORDS = ["HAPPY", "NEW YEAR", "WELCOME", "2027"];
+const HUES = [285, 320, 25, 120, 200, 55, 350, 170];
+const GRAVITY = 0.05;
+const STAGGER = 250;
+const HOLD = 200;
+let parts = [], rockets = [], glows = [];
+
+function spark(x, y, vx, vy, hue, o = {}) {
+  parts.push({
+    x, y, vx, vy, hue,
+    sat: o.sat ?? 100, light: o.light ?? 60,
+    alpha: 1, decay: o.decay ?? 0.015,
+    size: o.size ?? 1.6, drag: o.drag ?? 0.96,
+    grav: o.grav ?? GRAVITY, twinkle: o.twinkle ?? true,
+    mode: "free", age: 0
+  });
+}
+
+function letterPoints(ch, size) {
+  const S = Math.ceil(size * 1.5);
+  const t = document.createElement("canvas");
+  t.width = t.height = S;
+  const c = t.getContext("2d");
+  c.fillStyle = "#fff";
+  c.font = "bold " + size + "px Arial";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillText(ch, S / 2, S / 2);
+  const data = c.getImageData(0, 0, S, S).data;
+  const gap = Math.max(3, Math.round(size / 34));
+  const pts = [];
+  for (let y = 0; y < S; y += gap) {
+    for (let x = 0; x < S; x += gap) {
+      if (data[(y * S + x) * 4 + 3] > 128) pts.push({ x: x - S / 2, y: y - S / 2 });
+    }
+  }
+  return pts;
+}
+
+function burstLetter(cx, cy, pts, hue, size) {
+  glows.push({ x: cx, y: cy, r: size * 1.2, a: 0.5 });
+  const sc = Math.min(1, Math.max(0.5, size / 240));
+  for (const pt of pts) {
+    const a = Math.random() * Math.PI * 2;
+    const s = (2.5 + Math.random() * 6) * sc;
+    parts.push({
+      x: cx, y: cy, cx, cy,
+      vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+      tx: cx + pt.x, ty: cy + pt.y,
+      hue: hue + (Math.random() - 0.5) * 24,
+      sat: 95, light: 60 + Math.random() * 15,
+      alpha: 1, decay: 0.01, size: 2.1, drag: 0.94, grav: GRAVITY,
+      twinkle: true, mode: "text", age: 0,
+      form: 28, release: 28 + HOLD + Math.random() * 50
+    });
+  }
+}
+
+function launch(tx, ty, onBurst, spread) {
+  const x0 = tx + (Math.random() - 0.5) * spread;
+  const y0 = H + 10;
+  const T = 55 + Math.random() * 15;
+  const vy0 = -2 * (y0 - ty) / T;
+  rockets.push({ x: x0, y: y0, vx: (tx - x0) / T, vy: vy0, ay: -vy0 / T, age: 0, T, onBurst });
+}
+
+function playWord(word) {
+  const n = word.length;
+  const slot = W / (n + 1);
+  const size = Math.min(slot * 1.05, H * 0.22);
+  for (let i = 0; i < n; i++) {
+    const ch = word[i];
+    if (ch === " ") continue;
+    const cx = (i + 1) * slot + (Math.random() - 0.5) * slot * 0.12;
+    const cy = H * 0.4 + (Math.random() - 0.5) * H * 0.14;
+    const hue = HUES[(Math.random() * HUES.length) | 0];
+    const pts = letterPoints(ch, size);
+    setTimeout(() => {
+      launch(cx, cy, (x, y) => burstLetter(x, y, pts, hue, size), slot * 0.3);
+    }, i * STAGGER);
+  }
+  return n * STAGGER + 8000;
+}
+
+let wi = 0;
+function nextWord() {
+  const wait = playWord(WORDS[wi++ % WORDS.length]);
+  setTimeout(nextWord, wait);
+}
+setTimeout(nextWord, 600);
+
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);   // nasa taas para hindi mamatay ang loop kapag may error
+  const dt = Math.min((now - last) / 16.667, 3);
+  last = now;
+
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "rgba(0, 0, 0, 0.16)";
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.globalCompositeOperation = "lighter";
+
+  // glow sa pagputok
+  for (let i = glows.length - 1; i >= 0; i--) {
+    const g = glows[i];
+    const grad = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, g.r);
+    grad.addColorStop(0, "rgba(255,230,190," + g.a + ")");
+    grad.addColorStop(1, "rgba(255,230,190,0)");
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = grad;
+    ctx.fillRect(g.x - g.r, g.y - g.r, g.r * 2, g.r * 2);
+    g.a *= Math.pow(0.85, dt);
+    if (g.a < 0.02) glows.splice(i, 1);
+  }
+
+  // rockets
+  for (let i = rockets.length - 1; i >= 0; i--) {
+    const r = rockets[i];
+    r.age += dt;
+    r.vy += r.ay * dt;
+    r.x += r.vx * dt;
+    r.y += r.vy * dt;
+    spark(r.x, r.y, (Math.random() - 0.5) * 0.4, Math.random() * 0.8, 35,
+      { light: 70, decay: 0.06, size: 1, drag: 0.9, twinkle: false });
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = "#fff4dc";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(r.x - r.vx * 7, r.y - r.vy * 7);
+    ctx.lineTo(r.x, r.y);
+    ctx.stroke();
+    if (r.age >= r.T) {
+      rockets.splice(i, 1);
+      r.onBurst(r.x, r.y);
+    }
+  }
+
+  // particles
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.age += dt;
+
+    if (p.mode === "text" && p.age < p.release) {
+      if (p.age < p.form) {
+        const d = Math.pow(p.drag, dt);
+        p.vx *= d; p.vy *= d;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+      } else {
+        const k = 1 - Math.pow(0.92, dt);
+        p.x += (p.tx - p.x) * k;
+        p.y += (p.ty - p.y) * k;
+        if (Math.random() < 0.0015 * dt) {
+          spark(p.x, p.y, 0, 0.2, p.hue, { decay: 0.03, size: 1.1, grav: 0.04 });
+        }
+      }
+    } else {
+      if (p.mode === "text") {
+        p.mode = "free";
+        p.vx = (p.x - p.cx) * 0.012 + (Math.random() - 0.5) * 0.5;
+        p.vy = (p.y - p.cy) * 0.012 + Math.random() * 0.3;
+        p.sat = 55; p.light = 58;
+        p.alpha = Math.min(p.alpha, 0.7);
+        p.decay = 0.004 + Math.random() * 0.005;
+        p.grav = 0.03;
+        p.drag = 0.985;
+        p.size = 1.4;
+      }
+      const d = Math.pow(p.drag, dt);
+      p.vx *= d; p.vy *= d;
+      p.vy += p.grav * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      p.alpha -= p.decay * dt;
+    }
+
+    if (p.alpha <= 0) { parts.splice(i, 1); continue; }
+
+    let a = p.alpha;
+    if (p.twinkle && p.alpha < 0.6) a *= 0.5 + Math.random() * 0.5;
+    ctx.globalAlpha = Math.max(a, 0);
+    ctx.fillStyle = "hsl(" + p.hue + "," + p.sat + "%," + p.light + "%)";
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
